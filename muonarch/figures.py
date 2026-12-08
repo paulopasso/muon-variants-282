@@ -99,7 +99,7 @@ STUDY_LABEL: dict[str, str] = {
 }
 #: The studies of the headline figures, in display order.  MoE joins only
 #: once its fresh seeds exist (its figures are skipped until then).
-HEADLINE_STUDIES: tuple[str, ...] = ("mlp128", "mlp256", "mlp512", "dense")
+HEADLINE_STUDIES: tuple[str, ...] = ("mlp128", "mlp256", "mlp512", "dense", "moe")
 MLP_STUDIES: tuple[str, ...] = ("mlp128", "mlp256", "mlp512")
 WIDTH_COLOR: dict[int, str] = {128: "#86b6ef", 256: "#2a78d6", 512: "#0d366b"}
 
@@ -107,7 +107,7 @@ INK = "#0b0b0b"
 INK2 = "#52514e"
 GRID = "#e6e5e0"
 NEUTRAL = "#d9d8d2"      # neutral fill (model FLOPs, reference bands)
-SHADE = "#f3f2ee"        # very light region shading
+SHADE = "#e9e7e0"        # very light region shading
 PALE = "#a3a29c"         # neutral marks (per-seed AdamW points, n/a text)
 
 FULL_W = 7.2
@@ -820,7 +820,7 @@ def budget_fits(df: pd.DataFrame, study: str) -> dict[int, tuple[list, an.FitRes
 
 
 def loss_curves(df: pd.DataFrame, logs: pd.DataFrame | None, study: str,
-                x: str = "tokens") -> pd.DataFrame:
+                x: str = "tokens", metric: str = "val_loss") -> pd.DataFrame:
     """Validation-loss curves of the completed fresh-seed runs: per optimizer
     and eval index, x (images/tokens, or cumulative FLOPs = the run's measured
     total FLOPs x fraction of the budget done), mean / lo / hi over seeds and
@@ -828,9 +828,9 @@ def loss_curves(df: pd.DataFrame, logs: pd.DataFrame | None, study: str,
     budget when the last periodic eval falls short of it."""
     cols = ["optimizer", "k", "x", "mean", "lo", "hi", "n_seeds"]
     ev = an._fresh_logs(logs, "eval", df)
-    if ev.empty or "val_loss" not in ev.columns:
+    if ev.empty or metric not in ev.columns:
         return pd.DataFrame(columns=cols)
-    ev = ev[(ev["study"] == study) & ev["val_loss"].notna()
+    ev = ev[(ev["study"] == study) & ev[metric].notna()
             & ev["images_or_tokens"].notna()]
     fr = an._fresh(df, study)
     if ev.empty or fr.empty:
@@ -844,8 +844,9 @@ def loss_curves(df: pd.DataFrame, logs: pd.DataFrame | None, study: str,
         budget = an._unit_size(fr[fr["hash"] == h])
         g = g.sort_values("images_or_tokens")
         xs = g["images_or_tokens"].to_numpy(dtype=float)
-        ys = g["val_loss"].to_numpy(dtype=float)
-        if xs[-1] < budget * (1 - 1e-9) and pd.notna(res["final_val_loss"]):
+        ys = g[metric].to_numpy(dtype=float)
+        if (metric == "val_loss" and xs[-1] < budget * (1 - 1e-9)
+                and pd.notna(res["final_val_loss"])):
             xs = np.append(xs, budget)
             ys = np.append(ys, float(res["final_val_loss"]))
         scale = 1.0
@@ -1073,7 +1074,7 @@ AUDIT_LABELS: dict[str, tuple[str, str]] = {
     "adamw_group_lr_x16": ("manifold", "Classifier+bias lr ×16"),
     "adamw_group_lr_x64": ("manifold", "Classifier+bias lr ×64"),
     "adamw_group_lr_x16_wd0": ("manifold", "Classifier+bias lr ×16, weight decay 0"),
-    "muon_seed0_reference": ("muon", "Muon, frozen-protocol config"),
+    "muon_seed0_reference": ("muon", "Muon, selected configuration"),
     "muon_adamw_group_lr_x16": ("muon", "Muon, classifier+bias lr ×16"),
 }
 
@@ -1145,8 +1146,12 @@ def attn_logit_bands(logs: pd.DataFrame | None, df: pd.DataFrame,
 # ===========================================================================
 # Drawing helpers
 
+#: Panel titles: the transformer names are shortened so that five panels fit.
+STUDY_TITLE: dict[str, str] = {**STUDY_LABEL, "dense": "Dense", "moe": "MoE"}
+
+
 def _study_title(ax, study: str) -> None:
-    ax.set_title(STUDY_LABEL.get(study, study))
+    ax.set_title(STUDY_TITLE.get(study, study))
 
 
 def _log_lr_axis(ax, lrs, axis: str = "x") -> None:
@@ -1325,7 +1330,7 @@ def fig_f2(df, logs, outdir) -> list[Path]:
     data = {(k, s): speedup_summary(df, s, k) for k, _ in kinds for s in studies}
     opts = [o for o in OPT_ORDER if any(o in set(d["optimizer"]) for d in data.values())]
     with style():
-        fig, axes = _subplots(2, len(studies), (FULL_W, 3.9), sharey=True)
+        fig, axes = _subplots(2, len(studies), (FULL_W, 3.3), sharey=True)
         any_inf = False
         extrap_budgets: set[float] = set()
         for i, (kind, rowlab) in enumerate(kinds):
@@ -1345,7 +1350,7 @@ def fig_f2(df, logs, outdir) -> list[Path]:
                 # would blank the whole row)
                 pos = _opt_rows(ax, opts, labels=True)
                 ax.tick_params(axis="y", labelleft=(j == 0))
-                _set_log_ticks(ax, x0, x1, max_n=5)
+                _set_log_ticks(ax, x0, x1, max_n=4)
                 ax.axvspan(x0, 1.0, color=SHADE, zorder=0, lw=0)
                 ax.axvline(1.0, color=INK2, lw=0.8, zorder=1)
                 for opt in opts:
@@ -1386,8 +1391,8 @@ def fig_f2(df, logs, outdir) -> list[Path]:
                         ax.annotate(fmt_mult(r["mid"]), (end, y), xytext=(7, 0),
                                     textcoords="offset points", va="center",
                                     ha="left", fontsize=8, color=INK, zorder=5,
-                                    path_effects=[patheffects.withStroke(
-                                        linewidth=2.4, foreground="white")])
+                                    bbox=dict(boxstyle="square,pad=0.08", lw=0,
+                                              facecolor=SHADE if end < 1.0 else "white"))
                     else:
                         ax.text(r["mid"], y - 0.28, f"{fmt_mult(r['mid'])} … ∞",
                                 ha="left", va="bottom", fontsize=8, color=INK)
@@ -1498,7 +1503,7 @@ def fig_f3(df, logs, outdir) -> list[Path]:
             Line2D([], [], marker="o", color=PALE, ms=4.2, mec="white", mew=0.6,
                    linestyle="none", label=f"AdamW run ({n_txt} seeds per budget)"),
             Line2D([], [], color=OPT_COLOR["adamw"], lw=1.0, ls=(0, (4, 2)),
-                   label="fit L(D) = αD$^{-β}$ + γ, one per AdamW seed"),
+                   label="fit L(D) = κD$^{-ρ}$ + L$_∞$, one per AdamW seed"),
         ]
         if extrap:
             handles.append(Line2D([], [], color=OPT_COLOR["adamw"], lw=1.0,
@@ -1513,23 +1518,24 @@ def fig_f3(df, logs, outdir) -> list[Path]:
         return _save(fig, outdir, "f3_budget_curve")
 
 
-def _curve_figure(df, logs, outdir, stem: str, xkind: str) -> list[Path]:
+def _curve_figure(df, logs, outdir, stem: str, xkind: str,
+                  metric: str = "val_loss") -> list[Path]:
     studies = [s for s in headline_studies(df)
-               if not loss_curves(df, logs, s, xkind).empty]
+               if not loss_curves(df, logs, s, xkind, metric).empty]
     if not studies:
         return _skip(stem, "no fresh-seed eval logs")
     with style():
-        fig, axes = _subplots(2, len(studies), (FULL_W, 4.3))
+        fig, axes = _subplots(2, len(studies), (FULL_W, 3.6))
         used, n_by = [], {}
         for j, study in enumerate(studies):
-            cur = loss_curves(df, logs, study, xkind)
+            cur = loss_curves(df, logs, study, xkind, metric)
             for o, g in cur.groupby("optimizer"):
                 n_by[f"{study}/{o}"] = int(g["n_seeds"].min())
             unit = "images" if study.startswith("mlp") else "tokens"
             opts = [o for o in OPT_ORDER if o in set(cur["optimizer"])]
             used += [o for o in opts if o not in used]
-            tok = loss_curves(df, logs, study, "tokens")
-            budget = float(tok["x"].max())
+            tok = loss_curves(df, logs, study, "tokens", metric)
+            budget = float(an._unit_size(an._fresh(df, study)))
             div = 1.0 if xkind == "flops" else 1e6
             # informative ranges
             tail = {}       # per optimizer: rows in the last 25% of ITS run
@@ -1573,9 +1579,9 @@ def _curve_figure(df, logs, outdir, stem: str, xkind: str) -> list[Path]:
             if xkind == "tokens":
                 ax0.set_xlim(0, budget / div * 1.03)
                 ax1.set_xlim(0.75 * budget / div, budget / div * 1.012)
-                ax0.xaxis.set_major_locator(MaxNLocator(4))
+                ax0.xaxis.set_major_locator(MaxNLocator(3))
                 ax1.xaxis.set_major_locator(MaxNLocator(3))
-                ax1.set_xlabel(f"{unit.capitalize()} seen (millions)")
+                ax1.set_xlabel(f"{unit.capitalize()} (millions)")
             else:
                 xs = cur["x"].to_numpy(dtype=float)
                 in0 = cur[cur["mean"] <= y_top + pad]["x"]
@@ -1586,8 +1592,9 @@ def _curve_figure(df, logs, outdir, stem: str, xkind: str) -> list[Path]:
                                sci=True)
             _study_title(ax0, study)
             if j == 0:
-                ax0.set_ylabel("Validation loss\n(lower is better)")
-                ax1.set_ylabel("Zoom: last 25% of each run" if xkind == "tokens"
+                ax0.set_ylabel(("Validation" if metric == "val_loss" else "Training")
+                               + " loss")
+                ax1.set_ylabel("Zoom: last 25%" if xkind == "tokens"
                                else "Zoom on the final losses")
         if xkind == "flops":
             fig.supxlabel("Cumulative training FLOPs (log scale)", fontsize=9)
@@ -1603,6 +1610,13 @@ def _curve_figure(df, logs, outdir, stem: str, xkind: str) -> list[Path]:
 def fig_f4(df, logs, outdir) -> list[Path]:
     """F4 — validation loss vs images/tokens (mean line, min-max band)."""
     return _curve_figure(df, logs, outdir, "f4_loss_curves_tokens", "tokens")
+
+
+def fig_f4c(df, logs, outdir) -> list[Path]:
+    """F4c — training loss vs images/tokens: the mean minibatch loss over the
+    steps since the previous evaluation (mean line, min-max band)."""
+    return _curve_figure(df, logs, outdir, "f4c_train_loss_curves", "tokens",
+                         metric="train_loss")
 
 
 def fig_f4b(df, logs, outdir) -> list[Path]:
@@ -1799,7 +1813,7 @@ def build_f5b(df):
         fig.supxlabel("MLP width", fontsize=9)
         handles = [
             Line2D([], [], color=PALE, marker="o", ms=6.5, lw=1.8,
-                   label="re-tuned at this width (coordinate descent)"),
+                   label="every hyperparameter tuned at this width"),
             Line2D([], [], color=PALE, marker="o", mfc="white", mec=PALE, mew=1.4,
                    ms=11, lw=1.4, ls=(0, (3, 2)),
                    label="inherited MLP-128 settings + LR × WD grid (seed 0)"),
@@ -2004,8 +2018,7 @@ def fig_f6(df, logs, outdir, study: str) -> list[Path]:
                   f"dashed with a hollow star — {where}")
         if np.isfinite(thr):
             handles.append(Patch(facecolor=NEUTRAL, alpha=0.55, lw=0,
-                                 label=f"noise: 2 × pilot seed std = {thr:.3f} "
-                                       f"(acceptance threshold)"))
+                                 label=f"acceptance threshold = {thr:.3f}"))
         if flags["over"]:
             handles.append(Line2D([], [], marker="^", color=PALE, ms=5, mew=0.7,
                                   linestyle="none", label="above the axis limit"))
@@ -2013,7 +2026,7 @@ def fig_f6(df, logs, outdir, study: str) -> list[Path]:
             handles.append(Line2D([], [], marker="x", color=INK, mec=INK, ms=5.5, mew=1.4,
                                   linestyle="none", label="diverged"))
         _legend(fig, handles, ncol=2,
-                title=f"{STUDY_LABEL.get(study, study)} — coordinate descent, seed 0",
+                title=f"{STUDY_LABEL.get(study, study)} — one-at-a-time tuning, seed 0",
                 title_fontsize=10)
         return _save(fig, outdir, stem)
 
@@ -2108,7 +2121,7 @@ def fig_f8(df, logs, outdir) -> list[Path]:
         ax.set_yticklabels([f"{k}" + (" (best)" if k == 1 else "") for k in range(1, n + 1)])
         ax.set_xlim(-0.3, len(studies) - 1 + 1.25)
         ax.set_xticks(range(len(studies)))
-        ax.set_xticklabels([STUDY_LABEL[s].replace(" ", "\n") for s in studies])
+        ax.set_xticklabels([STUDY_TITLE[s] for s in studies])
         for t in ax.get_xticklabels():
             t.set_color(INK)
         ax.set_ylabel("Rank by mean final validation loss")
@@ -2217,14 +2230,14 @@ def fig_a1(df, logs, outdir) -> list[Path]:
             a0.xaxis.set_minor_formatter(NullFormatter())
             _log_lr_axis(a1, raw_all)
             _study_title(a0, study)
-            a0.set_xlabel("LR ÷ selected LR")
+            a0.set_xlabel("LR ÷ selected")
             a1.set_xlabel("Learning rate")
             if j == 0:
                 a0.set_ylabel("Loss − sweep minimum\n(lower is better)")
                 a1.set_ylabel("Loss − sweep minimum\n(lower is better)")
         if flags["div"] or flags["early"]:     # room for the rail above the frame
             for ax, study in zip(axes[0], studies):
-                ax.set_title(STUDY_LABEL.get(study, study), pad=13)
+                ax.set_title(STUDY_TITLE.get(study, study), pad=13)
         handles = [_opt_handle(o) for o in used]
         if flags["over"]:
             handles.append(Line2D([], [], marker="^", color=PALE, ms=4.2, mew=0.6,
@@ -2301,17 +2314,28 @@ def fig_a2(df, logs, outdir) -> list[Path]:
                    linestyle="none",
                    label="inherited MLP-128 settings + LR × WD grid"),
             Line2D([], [], marker="o", color=PALE, ms=6.5, linestyle="none",
-                   label="re-tuned (coordinate descent)"),
+                   label="every hyperparameter tuned at this width"),
             Line2D([], [], color=INK2, lw=2.2,
-                   label="scale: 2 × pilot seed std"),
+                   label="scale: acceptance threshold"),
         ]
-        _legend(fig, handles, ncol=3)
+        _legend(fig, handles, ncol=1)
         return _save(fig, outdir, "a2_inherited_vs_retuned")
+
+
+#: The unmodified results frame, set by ``build_all``. The faithful-settings
+#: and init-ablation reruns were made from the protocol-selected
+#: configurations, so A3 (a) and (b) pair them with those runs, not with the
+#: corrected dense runs of ``analysis.headline_view``.
+PROTOCOL_DF: pd.DataFrame | None = None
+
+#: Project root, set by ``main``; B1 reads the batch-size runs under it.
+RESULTS_ROOT = Path(".")
 
 
 def fig_a3(df, logs, outdir) -> list[Path]:
     """A3 — robustness: faithful settings, init ablation, half-LR 2x AdamW."""
-    fa, ia, hl = faithful_pairs(df), init_ablation_runs(df), halflr_pairs(df)
+    proto = df if PROTOCOL_DF is None else PROTOCOL_DF
+    fa, ia, hl = faithful_pairs(proto), init_ablation_runs(proto), halflr_pairs(df)
     blocks = []
     if not fa.empty:
         blocks.append("a")
@@ -2339,7 +2363,8 @@ def fig_a3(df, logs, outdir) -> list[Path]:
             lo, hi = min(vals), max(vals)
             span = max(hi - lo, 1e-9)
             ax.set_xlim(lo - left * span, hi + right * span)
-            ax.xaxis.set_major_locator(MaxNLocator(3, min_n_ticks=3))
+            ax.xaxis.set_major_locator(MaxNLocator(2, min_n_ticks=2))
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.3g}"))
 
         def rows(ax, labels, show):
             ax.set_yticks(range(len(labels)))
@@ -2430,7 +2455,7 @@ def fig_a3(df, logs, outdir) -> list[Path]:
             Line2D([], [], marker="o", color=PALE, ms=6, linestyle="none",
                    label="standard run (a, c: the paired seed; b: mean)"),
             Line2D([], [], marker="o", mfc="white", mec=PALE, mew=1.4, ms=9,
-                   linestyle="none", label="variant (faithful / Stiefel init / half LR)"),
+                   linestyle="none", label="variant (reference settings / orthogonal init / half LR)"),
             Line2D([], [], marker="o", color=PALE, ms=3.6, mec="white", mew=0.6,
                    linestyle="none", label="one seed"),
             Patch(facecolor=PALE, alpha=0.4, lw=0,
@@ -2503,7 +2528,7 @@ def fig_a4(df, logs, outdir) -> list[Path]:
 
 def fig_a5(df, logs, outdir) -> list[Path]:
     """A5 — Manifold Muon audit: MLP-128 ablations and final spectral norms."""
-    root = Path(df.attrs.get("root", "."))
+    root = RESULTS_ROOT
     aud = manifold_audit_rows(root)
     sp = spectral_by_layer(logs, df, "dense")
     if aud.empty:
@@ -2527,7 +2552,7 @@ def fig_a5(df, logs, outdir) -> list[Path]:
                 fa = fa[(fa["study"] == study) & (fa["optimizer"] == "manifold")]
                 for _, r in fa.iterrows():
                     rows.append({"name": "faithful", "optimizer": "manifold",
-                                 "label": f"Cap 100 (faithful rerun, seed {r['seed']})",
+                                 "label": f"Cap 100 (reference solver, seed {r['seed']})",
                                  "loss": r["faithful"], "status": "completed"})
                 refs = [r for r in rows if r["name"] == "muon_seed0_reference"]
                 rows = [r for r in rows if r["name"] != "muon_seed0_reference"]
@@ -2553,8 +2578,8 @@ def fig_a5(df, logs, outdir) -> list[Path]:
                     ax.axvline(v, color=OPT_COLOR[opt], lw=1.2, ls=(0, (4, 2)), zorder=1)
                     handles.append(Line2D([], [], color=OPT_COLOR[opt], lw=1.2,
                                           ls=(0, (4, 2)),
-                                          label=f"{OPT_LABEL[opt]}, frozen-protocol "
-                                                f"config (seed 0)"))
+                                          label=f"{OPT_LABEL[opt]}, selected "
+                                                f"configuration (seed 0)"))
                 for y, r in enumerate(rows):
                     c, mk = OPT_COLOR[r["optimizer"]], OPT_MARKER[r["optimizer"]]
                     if r["status"] == "completed":
@@ -2836,30 +2861,79 @@ def fig_a9(df, logs, outdir) -> list[Path]:
 # ===========================================================================
 # MoE figures (skipped until MoE fresh seeds exist)
 
-def moe_ready(df: pd.DataFrame) -> bool:
-    """True once the MoE study has completed fresh-seed runs."""
-    return bool(df is not None and not df.empty and not an._fresh(df, "moe").empty)
+def fig_b1(df, logs, outdir) -> list[Path]:
+    """B1 — batch-size check on MLP-512: Muon's token and FLOP speedup over
+    AdamW against the batch size, with the FLOP speedup predicted from the
+    token speedup and the optimizer's share of the computation."""
+    from muonarch import tables
+    root = RESULTS_ROOT
+    t = tables.batch_size_rows(root, df)
+    if len(t) < 2:
+        return _skip("b1_batch_size", "no batch-size check runs "
+                                      "(scripts/batch_size_check.py)")
+    c = OPT_COLOR["muon"]
+    with style():
+        fig, axes = _subplots(1, 2, (FULL_W * 0.66, 2.35))
+        for ax, key, title in ((axes[0][0], "tok", "Per image"),
+                               (axes[0][1], "flop", "Per FLOP")):
+            ax.axhspan(1e-3, 1.0, color=SHADE, lw=0, zorder=0)
+            ax.axhline(1.0, color=INK2, lw=0.8, zorder=1)
+            ax.plot(t["batch"], t[key], "-", color=c, lw=1.8, zorder=3)
+            for _, r in t.iterrows():
+                ax.plot([r["batch"]] * 2, [r[f"{key}_lo"], r[f"{key}_hi"]], color=c,
+                        lw=1.4, zorder=3)
+                kw = (dict(mfc="white", mec=c, mew=1.6) if r["extrapolated"]
+                      else dict(mfc=c, mec="white", mew=1.0))
+                ax.plot([r["batch"]], [r[key]], marker=OPT_MARKER["muon"], ms=7.5,
+                        linestyle="none", zorder=4, **kw)
+                first = r["batch"] == t["batch"].min()
+                ax.annotate(fmt_mult(r[key]), (r["batch"], r[f"{key}_hi"]),
+                            xytext=(7, -11) if key == "flop" else (4 if first else 0, 5),
+                            textcoords="offset points",
+                            ha="left" if (first or key == "flop") else "center",
+                            fontsize=8, color=INK)
+            if key == "flop":
+                # overhead = NS FLOPs / model FLOPs is exactly proportional to
+                # 1 / batch; predict from the batch-256 token speedup
+                r0 = t.iloc[0]
+                bs = np.geomspace(t["batch"].min(), t["batch"].max(), 50)
+                over = r0["overhead"] * r0["batch"] / bs
+                ax.plot(bs, r0["tok"] / (1 + over), "--", color=INK2, lw=1.0, zorder=2)
+            ax.set_xscale("log", base=2)
+            ax.set_yscale("log")
+            ax.set_xticks(list(t["batch"]))
+            ax.set_xticklabels([f"{int(b):,}" for b in t["batch"]]); ax.set_xlim(t["batch"].min() / 1.25, t["batch"].max() * 2.1)
+            ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+            lo = min(t[f"{key}_lo"].min(), 1.0) / 1.25
+            hi = max(t[f"{key}_hi"].max(), 1.0) * 1.35
+            ax.set_ylim(lo, hi)
+            ticks = [v for v in (0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3) if lo <= v <= hi]
+            ax.set_yticks(ticks)
+            ax.set_yticklabels([f"{v:g}" for v in ticks])
+            ax.yaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+            ax.set_title(title)
+            ax.set_xlabel("Batch size (log scale)")
+        axes[0][0].set_ylabel("Muon speedup over AdamW\n(×, log scale)")
+        handles = [
+            Line2D([], [], marker=OPT_MARKER["muon"], color=c, ms=7.5, lw=1.8,
+                   label="mean, min–max of 9 ratios"),
+            Line2D([], [], marker=OPT_MARKER["muon"], mfc="white", mec=c, mew=1.6,
+                   ms=7.5, linestyle="none", label="extrapolated (> 2×)"),
+            Line2D([], [], linestyle="--", color=INK2, lw=1.0,
+                   label="predicted, Eq. (3)"),
+            Patch(facecolor=SHADE, lw=0, label="slower than AdamW"),
+        ]
+        _legend(fig, handles, ncol=2)
+        return _save(fig, outdir, "b1_batch_size")
 
-
-def fig_moe(df, logs, outdir) -> list[Path]:
-    """MoE figures (expert entropy, dense-vs-MoE interaction): not drawn until
-    MoE fresh seeds exist — and not specified beyond that yet."""
-    if not moe_ready(df):
-        return _skip("moe_figures", "no MoE fresh-seed runs yet (only smoke runs); "
-                                    "expert-entropy and dense-vs-MoE figures not drawn")
-    return _skip("moe_figures", "MoE fresh seeds exist, but the MoE figures are not "
-                                "specified yet (docs/figures_spec.md)")
-
-
-# ===========================================================================
-# Entry point
 
 def figure_plan(df: pd.DataFrame) -> list[tuple[str, object]]:
     """(figure id, callable(df, logs, outdir)) for every figure, in order."""
     plan: list[tuple[str, object]] = [
         ("f1_final_loss", fig_f1), ("f2_speedup", fig_f2),
         ("f3_budget_curve", fig_f3), ("f4_loss_curves_tokens", fig_f4),
-        ("f4b_loss_curves_flops", fig_f4b), ("f5_width_transfer", fig_f5),
+        ("f4b_loss_curves_flops", fig_f4b), ("f4c_train_loss_curves", fig_f4c),
+        ("f5_width_transfer", fig_f5),
         ("f5b_optimal_lr_vs_width", fig_f5b),
     ]
     for study in HEADLINE_STUDIES:
@@ -2873,14 +2947,18 @@ def figure_plan(df: pd.DataFrame) -> list[tuple[str, object]]:
         ("a5_manifold_audit", fig_a5), ("a6_attention_logits", fig_a6),
         ("a7_spectral_norms_by_layer", fig_a7), ("a8_divergence", fig_a8),
         ("a9_joint_sampling", fig_a9),
-        ("moe_figures", fig_moe),
+        ("b1_batch_size", fig_b1),
     ]
     return plan
 
 
 def build_all(df: pd.DataFrame, logs: pd.DataFrame | None, outdir: Path | str,
-              out=None) -> dict[str, list[Path]]:
-    """Build every figure; print one line per figure (written or skipped)."""
+              out=None, protocol: pd.DataFrame | None = None) -> dict[str, list[Path]]:
+    """Build every figure; print one line per figure (written or skipped).
+    ``protocol``: the unmodified results frame when ``df`` is a headline view
+    (see ``PROTOCOL_DF``)."""
+    global PROTOCOL_DF
+    PROTOCOL_DF = protocol
     out = out or sys.stdout
     results: dict[str, list[Path]] = {}
     for fig_id, fn in figure_plan(df):
@@ -2905,9 +2983,15 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     root = Path(argv[0]) if argv else Path(".")
     outdir = Path(argv[1]) if len(argv) > 1 else root / "figures"
-    df = an.load_results(root)
-    logs = an.load_logs(root)
-    build_all(df, logs, outdir)
+    global RESULTS_ROOT
+    RESULTS_ROOT = root
+    raw = an.load_results(root)
+    df = an.headline_view(raw)
+    logs = an.headline_logs(an.load_logs(root), df)
+    build_all(df, logs, outdir, protocol=raw)
+    from muonarch import tables
+    for p in tables.write_all(root):
+        print(f"table: written ({p.name})")
     return 0
 
 

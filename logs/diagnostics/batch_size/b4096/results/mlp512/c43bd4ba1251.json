@@ -1,0 +1,79 @@
+{
+ "hash": "c43bd4ba1251",
+ "schema_version": 1,
+ "config": {
+  "schema_version": 1,
+  "study": "mlp512",
+  "phase": "budget_branch",
+  "arch": "mlp",
+  "width": 512,
+  "optimizer": "adamw",
+  "rule": null,
+  "lr": 0.004,
+  "wd": 0.1,
+  "momentum": null,
+  "adamw_betas": [
+   0.9,
+   0.95
+  ],
+  "adamw_eps": 1e-08,
+  "adamw_group_lr": null,
+  "adamw_group_wd": null,
+  "ns_steps": 5,
+  "ns_dtype": "fp32",
+  "manifold": null,
+  "init_projection": false,
+  "seed": 3,
+  "budget_multiplier": 0.125,
+  "branch": {
+   "parent_hash": "1a6a7e7be05f",
+   "checkpoint_step": 22
+  },
+  "budget_base_steps": 220,
+  "budget_unit": "images",
+  "batch": 4096,
+  "seq_len": null,
+  "grad_clip": 1.0,
+  "schedule": {
+   "kind": "wsd",
+   "warmup_frac_of_1x": 0.05,
+   "decay_frac": 0.2
+  },
+  "precision": "fp32",
+  "router_aux_loss_coef": null,
+  "eval": {
+   "every_steps": 176,
+   "val_small_tokens": null,
+   "val_final": "full"
+  },
+  "data": {
+   "dataset": "cifar5m",
+   "version": "cifar5m-v1-b7ab24dec8fd"
+  },
+  "data_path": "/Users/paulruiz/Documents/282_project/data/cifar5m"
+ },
+ "status": "completed",
+ "diverged_at_step": null,
+ "final_val_loss": 1.3750220947265626,
+ "final_val_acc": 0.5165,
+ "final_test_loss": 1.3786726928710937,
+ "final_test_acc": 0.5161,
+ "train_val_gap": null,
+ "flops": {
+  "model": 309992620032,
+  "optimizer": 126229080,
+  "total": 310118849112
+ },
+ "dual_steps_mean": null,
+ "msign_calls_mean": null,
+ "edge_rule_fired": null,
+ "wall_clock_s": 4.687300205230713,
+ "started_at": "2026-12-08T04:02:56.412433+00:00",
+ "finished_at": "2026-12-08T04:03:01.099745+00:00",
+ "device": "mps",
+ "hostname": "MacBook-Pro-de-Paul-2.local",
+ "precision": "fp32",
+ "torch_version": "2.15.0",
+ "transformers_version": "4.57.6",
+ "git_commit": "201484e8f94a73ddf5887eada037d345d53c3201"
+}

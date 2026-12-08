@@ -1,91 +1,144 @@
-# Muon variants × architectures
+# Evaluating Muon Variants Across Neural Network Architectures
 
-Course project for Berkeley CS 282. We compare six optimizers — AdamW, Muon, Moonlight-Muon,
-Manifold Muon, MuonAll and Lion-Muon — under one equal-tuning protocol, on MLPs of width 128/256/512
-(CIFAR-5m) and on tiny Qwen3-style transformers, dense and MoE (FineWeb-Edu).
+We compare AdamW with five Muon variants (Muon, Moonlight, MuonAll, Manifold Muon, Lion-Muon)
+under one tuning procedure, on MLPs of width 128/256/512 and on a small dense and
+Mixture-of-Experts (MoE) transformer, with three evaluation seeds each.
 
-**Status (2026-11-21):** the MLP and dense-transformer studies are complete (3 seeds), including
-Lion-Muon, added as a sixth optimizer (DEVIATIONS #15). The MoE
-study has not run yet.
+## Main result
 
-## Where things are
+Muon, Moonlight, MuonAll and Lion-Muon reach a lower loss than AdamW on all five models and need
+1.3–2.8× less data to match it; Manifold Muon is worse than AdamW on all five. Whether the data
+saving is also a **compute** saving depends on the batch size relative to the matrix sizes: on
+the transformers the variants stay 1.2–1.5× faster than AdamW per FLOP, but on the MLPs at batch
+256 the orthogonalization costs 2.5–10.5× the model's own computation and Muon, Moonlight and
+MuonAll are slower than AdamW. On MLP-512, Muon's FLOP speedup rises from 0.21× at batch 256 to
+1.33× at batch 4096. No variant is best everywhere.
 
-| Path | What |
-|---|---|
-| `PLAN.md` | The plan and its Decisions log. This is the source of truth. |
-| `DEVIATIONS.md` | Every departure from the plan, with the reason. |
-| `PROGRESS.md` | Running log of what was done and when. |
-| `docs/team_briefing.pdf` | Short briefing: what we do, why, and what changed from the proposal. |
-| `docs/manifold_audit.md` | Why Manifold Muon lags, and the checks that rule out a bug. |
-| `docs/figures_spec.md` | Specification of the report's figures. |
-| `paper/method.tex`, `paper/method.pdf` | Method section in NeurIPS format (two pages). Build: `cd paper && latexmk -pdf main.tex`. |
-| `figures/` | The generated figures (PNG and PDF). |
-| `tables/main.md`, `tables/hypotheses.csv` | Main results table and hypothesis verdicts. |
-| `results/<study>/*.json` | One file per run: config, final losses, FLOPs. |
-| `logs/<study>/*.jsonl` | One file per run: the training curve and diagnostics. |
-| `muonarch/` | Code: optimizers, models, training loop, study definitions, analysis, figures. |
-| `configs/` | One YAML per study. |
-| `third_party/manifolds/`, `third_party/lion_muon/` | Reference code for Manifold Muon and Lion-Muon, vendored unmodified (test oracles). |
+![Final validation loss](figures/f1_final_loss.png)
 
-## Setup
+![Speedup over AdamW per token and per FLOP](figures/f2_speedup.png)
 
-Requires Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/).
+## Method
 
-```
+- **Models.** *Study A:* 3-hidden-layer ReLU MLPs (width 128/256/512) on CIFAR-5m, 900k images,
+  each seen once. *Study B:* a 6-layer Qwen-style transformer (d=128), dense and Mixture-of-Experts
+  versions with equal active compute, on 20M FineWeb-Edu tokens.
+- **Optimizers.** Muon, Moonlight, MuonAll and Lion-Muon share one Newton–Schulz implementation
+  (5 iterations, fp32), so the variants differ only in their stated idea.
+- **Equal tuning.** Every optimizer gets the same coordinate-descent budget over learning rate,
+  weight decay and its own hyperparameters, with a fixed acceptance threshold. The winning
+  configuration is rerun on 3 fresh seeds. The MoE uses a shorter recipe (12 trials over learning
+  rate and weight decay), and the dense AdamW learning rate was corrected after peer review,
+  which lowered the best dense speedup from 1.7× to 1.4×.
+- **Speedup.** The AdamW data (or FLOPs) needed to reach an optimizer's final loss, divided by
+  that optimizer's own, read off an AdamW budget curve.
+
+## Reproduce
+
+Requires Python 3.11–3.12 and [uv](https://docs.astral.sh/uv/). The result file and training log
+of every run are in `results/` and `logs/`, so all figures and tables rebuild without training
+and without the datasets:
+
+```bash
 uv sync
-uv run pytest -q          # about 4 minutes
+uv run python -m muonarch.figures        # figures/*.png|pdf and tables/report_numbers.md, tables/main.md
+uv run python scripts/paper_tables.py    # the paper's tables as LaTeX, in tables/latex/
+uv run pytest -q
 ```
 
-## Rebuild the figures and tables (no training, no datasets needed)
+`tables/report_numbers.md` holds the numbers of the paper's main tables and figures; the
+reference-script accuracies are reproduced by `scripts/oracle_tml.py` and
+`scripts/diag_ref_regime.py` (outputs not stored).
 
-The results and logs are in the repo, so this works on a fresh clone:
+A one-minute demo runs the six optimizers on CIFAR-10 (downloaded by torchvision, 170 MB)
+through the same training code:
 
-```
-uv run python -m muonarch.figures     # writes figures/*.png and *.pdf
-```
-
-## Datasets
-
-The datasets are not in git. Put them under `data/`. The code checks a content hash and refuses
-to run on data that differs from ours.
-
-**CIFAR-5m (MLP studies, 5.2 GB).** Downloaded from Google's public storage and split
-deterministically:
-
-```
-uv run python scripts/prepare_cifar5m.py --out data/cifar5m
+```bash
+uv run python scripts/demo.py
 ```
 
-**FineWeb-Edu tokens (transformer studies, 94 MB).** Download our exact copy from Hugging Face
-(public, no login needed):
-<https://huggingface.co/datasets/Paulopasso/fineweb-edu-bpe4096-45m>
+To train, fetch the data into `data/` and run a study (a run is identified by a hash of its
+configuration, so finished runs are skipped):
 
-```
+```bash
+uv run python scripts/prepare_cifar5m.py --out data/cifar5m     # 6 GB download, ~10 GB of memory
 uv run hf download Paulopasso/fineweb-edu-bpe4096-45m --repo-type dataset --local-dir data/fineweb
+# or tokenize FineWeb-Edu yourself: uv run python scripts/prepare_fineweb.py
+uv run python -m muonarch.runner --study mlp128    # mlp128 | mlp256 | mlp512 | dense | moe
 ```
 
-It holds `train.bin` (45,045,743 tokens), `val.bin` (2,000,000 tokens), `tokenizer.json`
-(4,096-token byte-level BPE) and `meta.json`; version `fineweb-edu-10bt-v1-5d037df91d97`.
+Follow-up experiments have their own scripts: `scripts/adamw_lr_check.py` and
+`scripts/dense_aux_lr_check.py` (dense baseline correction), `scripts/batch_size_check.py`
+(MLP-512 at batch 1024 and 4096), `scripts/diag_manifold.py` and `scripts/diag_ref_regime.py`
+(Manifold Muon audit).
 
-`scripts/prepare_fineweb.py` can rebuild it from the raw text, but a different library version
-can change the tokens, and the code would then refuse to run. Use the download.
+## Run MoE on a Kaggle T4
 
-## Dense AdamW learning-rate check (peer review)
+1. Create a Kaggle notebook, select the T4 GPU accelerator, and enable Internet for dependency
+   and dataset downloads. If the GitHub clone needs authentication, attach the repository ZIP to
+   the notebook and extract it in `/kaggle/working`. Run the remaining commands from the
+   extracted repository directory.
+2. In a Bash cell, clone the branch (if using Git), install the locked environment, and verify
+   that PyTorch sees the T4. The runner uses one GPU per process.
 
-DEVIATIONS.md #16. 35 extra dense runs (AdamW at 1e-3, 2e-3, 4e-3 on 3 fresh seeds, plus
-budget curves at 2e-3 and 4e-3); `--study dense` runs only these, since everything else is done.
-Then `uv run python scripts/adamw_lr_check.py` writes `tables/adamw_lr_check.md`.
+   ```bash
+   cd /kaggle/working
+   git clone --branch master https://github.com/paulopasso/muon-variants-282.git
+   cd muon-variants-282
+   python -m pip install uv
+   uv sync --locked
+   nvidia-smi
+   uv run python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name(0))'
+   ```
+3. Download the pinned FineWeb-Edu tokens into the repository:
 
-## Running a study
+   ```bash
+   uv run hf download Paulopasso/fineweb-edu-bpe4096-45m --repo-type dataset --local-dir data/fineweb
+   ```
+4. To rerun the 18 headline jobs with their saved settings, replay the completed fresh-seed
+   configs into a separate run directory. Use the same repository working directory in every
+   cell. The saved records report CUDA and fp32. Exact bitwise reproduction across software
+   versions is hardware- and environment-dependent.
 
-Runs are resumable and keyed by a hash of their config; finished runs are never repeated.
+   ```bash
+   uv run python - <<'PY'
+   import json
+   from pathlib import Path
+   from muonarch import train
 
-```
-uv run python -m muonarch.runner --study mlp128 --status     # what is done, what is pending
-uv run python -m muonarch.runner --study mlp128 --dry-run    # list the jobs that would run
-caffeinate -i uv run python -m muonarch.runner --study mlp128
-```
+   repo = Path.cwd()
+   output = repo / "data" / "kaggle-moe-replay"
+   for path in sorted((repo / "results" / "moe").glob("*.json")):
+       result = json.loads(path.read_text(encoding="utf-8"))
+       config = result["config"]
+       if config["phase"] == "fresh_seed" and result["status"] == "completed":
+           config["data_path"] = str(repo / "data" / "fineweb")
+           replay = train.run(config, output, device="cuda:0")
+           if replay["status"] != "completed":
+               raise RuntimeError(f"{path.name}: {replay['status']}")
+   PY
+   ```
 
-Each MLP process loads CIFAR-5m into memory (about 10 GB), so run one MLP study at a time on a
-laptop. Runs use fp32 on Apple-silicon GPUs. Talk to Paul before launching anything long: only
-one person launches the long runs, so the protocol stays identical across runs.
+   For the full tuning DAG, keep the dense donor results and use a separate output root.
+   Run this from a clean branch checkout with the pinned dataset already downloaded:
+
+   ```bash
+   run_root=/kaggle/working/moe-full
+   mkdir -p "$run_root/results" "$run_root/data"
+   cp -r results/dense "$run_root/results/"
+   ln -sfn "$PWD/data/fineweb" "$run_root/data/fineweb"
+   uv run python -m muonarch.runner --study moe --root "$run_root" --device cuda:0 --status
+   uv run python -m muonarch.runner --study moe --root "$run_root" --device cuda:0
+   ```
+5. Save the run directory as notebook output before the session ends. Restore it to resume
+   from completed runs, including any checkpoints needed for the full tuning DAG.
+
+**Hardware.** The MLP and dense-transformer runs were made on Apple-silicon laptops (PyTorch MPS
+backend); the MoE study (32 GPU-hours) on NVIDIA T4 GPUs. Budgets are fixed in steps, tokens and
+FLOPs, never in wall-clock time. The MoE study is complete: tuning plus three seeds for all six
+optimizers. The runner picks CUDA, then MPS, then CPU; pass `--device cuda|mps|cpu` to
+`muonarch.runner` to choose (e.g. `uv run python -m muonarch.runner --study moe --device cuda`).
+
+**Internal references.** Some docstrings cite `PLAN.md`, `DEVIATIONS.md` or `design.md`. These
+were the team's planning notes and are not part of the repository; the paper's Sections 4 and
+Appendices A-C are the authoritative description of the protocol.

@@ -16,8 +16,10 @@ ops):
   sample per Linear, backward is 2x forward (grad-input and grad-weight
   matmuls), i.e. the 6*m*n*batch convention -- for EVERY layer, including the
   first. In a real training step autograd skips the first layer's grad-input
-  matmul (the data needs no grad), but PLAN's quoted 1.8-7.9x NS ratios are
-  computed under the uniform 6*m*n convention, so this module keeps it;
+  matmul (the data needs no grad). The training logs were written with the
+  uniform count, so this module keeps it and the paper's numbers apply the
+  correction afterwards (``analysis.fix_mlp_input_flops``: 4*m*n*batch for the
+  first layer; see the paper's appendix on FLOP counts);
   ``verify_against_counter`` enables grad on the input so FlopCounterMode
   measures the same set of matmuls. Bias adds and ReLU are DROPPED: they are
   O(batch * width) elementwise terms, negligible, and FlopCounterMode does not
