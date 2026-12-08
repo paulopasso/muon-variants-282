@@ -1,0 +1,76 @@
+{
+ "hash": "0cb847cfdddd",
+ "schema_version": 1,
+ "config": {
+  "schema_version": 1,
+  "study": "mlp512",
+  "phase": "cd",
+  "arch": "mlp",
+  "width": 512,
+  "optimizer": "muon",
+  "rule": "keller",
+  "lr": 0.08,
+  "wd": 0.01,
+  "momentum": 0.95,
+  "adamw_betas": [
+   0.9,
+   0.95
+  ],
+  "adamw_eps": 1e-08,
+  "adamw_group_lr": 0.004,
+  "adamw_group_wd": 0.1,
+  "ns_steps": 5,
+  "ns_dtype": "fp32",
+  "manifold": null,
+  "init_projection": false,
+  "seed": 0,
+  "budget_multiplier": 1.0,
+  "branch": null,
+  "budget_base_steps": 220,
+  "budget_unit": "images",
+  "batch": 4096,
+  "seq_len": null,
+  "grad_clip": 1.0,
+  "schedule": {
+   "kind": "wsd",
+   "warmup_frac_of_1x": 0.05,
+   "decay_frac": 0.2
+  },
+  "precision": "fp32",
+  "router_aux_loss_coef": null,
+  "eval": {
+   "every_steps": 176,
+   "val_small_tokens": null,
+   "val_final": "full"
+  },
+  "data": {
+   "dataset": "cifar5m",
+   "version": "cifar5m-v1-b7ab24dec8fd"
+  },
+  "data_path": "/Users/paulruiz/Documents/282_project/data/cifar5m"
+ },
+ "status": "completed",
+ "diverged_at_step": null,
+ "final_val_loss": 0.8607806030273437,
+ "final_val_acc": 0.6987,
+ "final_test_loss": 0.9042608947753906,
+ "final_test_acc": 0.6844,
+ "train_val_gap": 0.2655090582690456,
+ "flops": {
+  "model": 11366396067840,
+  "optimizer": 5614929430000,
+  "total": 16981325497840
+ },
+ "dual_steps_mean": null,
+ "msign_calls_mean": null,
+ "edge_rule_fired": null,
+ "wall_clock_s": 10.253002166748047,
+ "started_at": "2026-12-08T04:00:42.608205+00:00",
+ "finished_at": "2026-12-08T04:00:52.861224+00:00",
+ "device": "mps",
+ "hostname": "MacBook-Pro-de-Paul-2.local",
+ "precision": "fp32",
+ "torch_version": "2.15.0",
+ "transformers_version": "4.57.6",
+ "git_commit": "201484e8f94a73ddf5887eada037d345d53c3201"
+}

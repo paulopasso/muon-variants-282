@@ -773,7 +773,7 @@ def test_main_table_mean_std(df, tmp_path):
     assert "heuristic" in text.lower()
     assert "±" in text
     # per-metric columns present
-    for col in ("token speedup", "FLOP speedup", "basin", "divergence"):
+    for col in ("token speedup", "FLOP speedup", "basin", "failed runs"):
         assert col.lower() in text.lower()
     # dense winner muon passes the seed rule (planted gap >> spread) -> bold
     assert "**Muon**" in text

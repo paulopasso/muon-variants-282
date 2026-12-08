@@ -2,7 +2,7 @@
 all layers constrained, no momentum, 100 dual steps), run with OUR ManifoldMuon class, on a
 50k-image CIFAR-5m subset standing in for CIFAR-10. Diagnostic only (1 seed, prints JSON rows;
 nothing written to results/). The real-CIFAR-10 oracle with the unmodified vendored code is
-scripts/oracle_tml.py (Phase 1). See docs/manifold_audit.md."""
+scripts/oracle_tml.py (Phase 1). See the paper's appendix on the Manifold Muon audit."""
 import json, sys, numpy as np, torch, torch.nn as nn
 from muonarch.manifold import ManifoldMuon
 from muonarch.optim import MuonFamily

@@ -16,7 +16,7 @@ checkpoints/
 *.egg-info/
 .DS_Store
 hardware-results.csv
-
+paper.tex
 
 # Claude Code (local agent config/state; never commit)
 .claude/
@@ -26,3 +26,23 @@ CLAUDE.local.md
 **/CLAUDE.md
 **/CLAUDE.local.md
 .mcp.json
+
+# Internal notes (plan, deviations log, progress, design docs)
+notes/
+
+# Documents and build products: only PNG figures are tracked (regenerate PDFs with muonarch.figures)
+*.pdf
+*.tex
+*.aux
+*.bbl
+*.blg
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.sh
+figures/poster/
+logs/diagnostics/discarded_seeds45/
+.qodo/
+logs/diagnostics/demo/
+logs/diagnostics/batch_size/*/checkpoints/

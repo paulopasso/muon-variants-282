@@ -94,6 +94,7 @@ _RESULT_CONFIG_FIELDS = (
     "budget_multiplier", "arch", "width", "batch", "seq_len",
     "budget_base_steps", "budget_unit", "rule", "init_projection",
     "cd_sweep", "grad_clip", "adamw_betas", "edge_trial",
+    "adamw_group_lr", "adamw_group_wd",
 )
 
 #: Phases that count as tuning trials (Phase-I coordinate descent, Phase-II
@@ -140,6 +141,7 @@ def _lionmuon_fields(cfg: dict) -> dict:
 _NUMERIC_COLS = (
     "lionmuon_alpha", "lionmuon_beta2",
     "seed", "lr", "wd", "momentum", "budget_multiplier", "width", "batch",
+    "adamw_group_lr", "adamw_group_wd",
     "seq_len", "budget_base_steps", "final_val_loss", "final_val_acc",
     "final_test_loss", "final_test_acc", "train_val_gap", "dual_steps_mean",
     "msign_calls_mean", "wall_clock_s", "flops_model", "flops_optimizer",
@@ -1195,6 +1197,143 @@ def adamw_lr_check_report(df: pd.DataFrame, study: str = "dense") -> str:
 
 
 # ---------------------------------------------------------------------------
+# Headline view: the corrections applied before any reported number
+#
+# The result files on disk are never rewritten. Two corrections found after
+# the runs were made are applied here, in one place, and every reported
+# table and figure is computed from ``headline_view(load_results(root))``.
+
+#: Input dimension of the MLPs (a flattened 32x32x3 image).
+MLP_INPUT_DIM = 3072
+MLP_OUTPUT_DIM = 10
+
+#: The dense transformer's AdamW learning rate. Coordinate descent kept 1e-3
+#: (4e-3 was 0.056 better on the tuning seed, just under the 0.058 acceptance
+#: threshold); the fresh-seed check (adamw_lr_check) showed 4e-3 is better.
+DENSE_ADAMW_LR = 4e-3
+#: Optimizers whose auxiliary AdamW group uses AdamW's learning rate.
+AUX_ADAMW_OPTIMIZERS: tuple[str, ...] = ("muon", "lionmuon", "manifold")
+AUX_LR_CHECK_PHASE = "aux_lr_check"
+_CURVE_PHASES = ("fresh_seed", "budget_constant", "budget_branch", "budget_halflr")
+
+
+def mlp_input_grad_share(width: int) -> float:
+    """Share of the recorded MLP model FLOPs that training does not spend.
+
+    train.py records 6*m*n FLOPs per example for every Linear layer (forward
+    2*m*n, backward 4*m*n: one matmul for the weight gradient and one for the
+    gradient with respect to the layer's input). The first layer's input is
+    the image, which needs no gradient, so its backward pass costs 2*m*n, not
+    4*m*n. The overcount is 2*3072*w out of 6*(3072*w + 2*w^2 + 10*w)."""
+    dims = [MLP_INPUT_DIM, width, width, width, MLP_OUTPUT_DIM]
+    return 2 * MLP_INPUT_DIM * width / (6 * sum(a * b for a, b in zip(dims, dims[1:])))
+
+
+def fix_mlp_input_flops(df: pd.DataFrame) -> pd.DataFrame:
+    """``df`` with the first layer's input-gradient FLOPs removed from every
+    MLP run's model FLOPs (see ``mlp_input_grad_share``); total = model +
+    optimizer. Transformer rows are unchanged: their first matrices take
+    trained embeddings, which do need a gradient."""
+    out = df.copy()
+    out.attrs = dict(df.attrs)
+    if out.empty or "flops_model" not in out.columns:
+        return out
+    for c in ("flops_model", "flops_optimizer", "flops_total"):
+        out[c] = out[c].astype(float)
+    for study in STUDY_A:
+        m = out["study"] == study
+        if not m.any():
+            continue
+        share = mlp_input_grad_share(int(study.replace("mlp", "")))
+        out.loc[m, "flops_model"] = out.loc[m, "flops_model"] * (1 - share)
+        out.loc[m, "flops_total"] = (out.loc[m, "flops_model"]
+                                     + out.loc[m, "flops_optimizer"].fillna(0.0))
+    return out
+
+
+def aux_lr_check_complete(df: pd.DataFrame, opt: str, study: str = "dense",
+                          lr: float = DENSE_ADAMW_LR) -> bool:
+    """True iff ``opt`` has a completed auxiliary-lr rerun for every seed of
+    its headline fresh-seed runs."""
+    if "adamw_group_lr" not in df.columns:
+        return False
+    fresh = _fresh(df, study, opt)
+    chk = df[(df["study"] == study) & (df["optimizer"] == opt)
+             & (df["phase"] == AUX_LR_CHECK_PHASE) & (df["status"] == "completed")]
+    chk = chk[_lr_is(chk["adamw_group_lr"], lr)] if not chk.empty else chk
+    return bool(len(fresh) and set(fresh["seed"]) <= set(chk["seed"]))
+
+
+def dense_corrected(df: pd.DataFrame, study: str = "dense",
+                    lr: float = DENSE_ADAMW_LR) -> pd.DataFrame:
+    """``df`` with the dense study's corrected baseline in place of the
+    protocol-selected one, wherever the correcting runs exist:
+
+    * AdamW's fresh-seed runs and budget curve are replaced by the
+      adamw_lr_check runs at learning rate ``lr`` (relabelled to the headline
+      phase names), if that curve is complete;
+    * the fresh-seed runs of Muon, Lion-Muon and Manifold Muon, whose
+      auxiliary AdamW group uses AdamW's learning rate, are replaced by their
+      aux_lr_check reruns with the auxiliary rate at ``lr``.
+
+    Tuning rows (pilot, cd) and every other study are untouched, so sweeps
+    and thresholds still describe what the tuning procedure saw. The replaced
+    rows stay available in the unmodified frame."""
+    out = df
+    if df.empty:
+        return df
+    if _lr_check_curve_complete(df, study, lr):
+        chk = _lr_check_rows(df, study)
+        curve = chk["phase"].isin(["adamw_lr_check", "adamw_lr_check_constant",
+                                   "adamw_lr_check_branch"])
+        keep = (curve & _lr_is(chk["lr"], lr)) | (
+            (chk["phase"] == "adamw_lr_check_halflr") & _lr_is(chk["lr"], lr * 0.5))
+        alt = chk[keep].copy()
+        alt["phase"] = alt["phase"].map(ADAMW_LR_CHECK_PHASES)
+        drop = ((out["study"] == study) & (out["optimizer"] == "adamw")
+                & out["phase"].isin(_CURVE_PHASES))
+        out = pd.concat([out[~drop], alt], ignore_index=True)
+        for opt in AUX_ADAMW_OPTIMIZERS:
+            if not aux_lr_check_complete(df, opt, study, lr):
+                continue
+            alt = df[(df["study"] == study) & (df["optimizer"] == opt)
+                     & (df["phase"] == AUX_LR_CHECK_PHASE)
+                     & (df["status"] == "completed")].copy()
+            alt = alt[_lr_is(alt["adamw_group_lr"], lr)]
+            alt["phase"] = "fresh_seed"
+            drop = ((out["study"] == study) & (out["optimizer"] == opt)
+                    & (out["phase"] == "fresh_seed"))
+            out = pd.concat([out[~drop], alt], ignore_index=True)
+    out.attrs = dict(df.attrs)
+    return out
+
+
+def headline_view(df: pd.DataFrame) -> pd.DataFrame:
+    """The frame every reported number is computed from: the result files
+    with the MLP FLOP correction (``fix_mlp_input_flops``) and the dense
+    study's corrected baseline (``dense_corrected``)."""
+    if df is None or df.empty:
+        return df
+    return dense_corrected(fix_mlp_input_flops(df))
+
+
+def headline_logs(logs: pd.DataFrame | None, view: pd.DataFrame) -> pd.DataFrame | None:
+    """``logs`` with each run's phase taken from ``view`` (a
+    ``headline_view`` frame), so that the curves of the runs that replace a
+    protocol-selected run (``dense_corrected``) are selected as fresh-seed
+    curves, and the replaced runs' curves are not."""
+    if logs is None or logs.empty or view is None or view.empty:
+        return logs
+    out = logs.copy()
+    phase = dict(zip(view["hash"], view["phase"]))
+    known = out["hash"].isin(phase)
+    out.loc[known, "phase"] = out.loc[known, "hash"].map(phase)
+    out.loc[~known & (out["phase"] == "fresh_seed"), "phase"] = "fresh_seed_protocol"
+    out.attrs = dict(logs.attrs)
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Log selection (headline fresh-seed runs only)
 
 def _completed_fresh_hashes(df: pd.DataFrame | None) -> set | None:
@@ -2043,7 +2182,7 @@ def main_table(df: pd.DataFrame, outdir: Path | str) -> Path:
             lines += [
                 f"### {study}", "",
                 "| optimizer | final val loss (mean±std) | token speedup | "
-                "FLOP speedup | LR basin (factors of 2) | divergence rate |",
+                "FLOP speedup | LR basin (factors of 2) | failed runs (non-finite or > 0.5 above best) |",
                 "| --- | --- | --- | --- | --- | --- |",
             ]
             for o in opts:
@@ -2090,5 +2229,5 @@ def main_table(df: pd.DataFrame, outdir: Path | str) -> Path:
         lines.append("")
     lines += ["", edge_rule_report(df), ""]
     path = outdir / "main.md"
-    path.write_text("\n".join(lines))
+    path.write_text("\n".join(lines), encoding="utf-8")
     return path

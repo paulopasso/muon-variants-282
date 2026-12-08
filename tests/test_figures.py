@@ -220,10 +220,10 @@ def test_nice_log_ticks():
 
 # ---------------------------------------------------------------- headline runs
 
-def test_headline_studies_fixed_order_and_no_moe(df):
-    # the world has dense, mlp128 and moe fresh seeds: moe is not a headline
-    # study, and the order is the fixed display order
-    assert fg.headline_studies(df) == ["mlp128", "dense"]
+def test_headline_studies_fixed_order(df):
+    # the world has dense, mlp128 and moe fresh seeds; the order is the fixed
+    # display order, with the MoE last
+    assert fg.headline_studies(df) == ["mlp128", "dense", "moe"]
     assert fg.headline_studies(df.iloc[0:0]) == []
 
 
@@ -471,7 +471,7 @@ def test_compute_cost(df):
 
 def test_rank_table(df):
     tab = fg.rank_table(df)
-    assert set(tab["study"]) == {"mlp128", "dense"}
+    assert set(tab["study"]) == {"mlp128", "dense", "moe"}
     d = tab[tab["study"] == "dense"].set_index("optimizer")
     # planted dense speedups: muon 1.3 > moonlight 1.15 > muonall 1.0 = adamw
     # > manifold 0.9
@@ -626,7 +626,8 @@ def test_figure_plan_lists_every_figure(df):
                 "f7_compute_cost", "f8_rank_summary", "a1_lr_sensitivity",
                 "a2_inherited_vs_retuned", "a3_robustness", "a4_loss_vs_accuracy",
                 "a5_manifold_audit", "a6_attention_logits",
-                "a7_spectral_norms_by_layer", "a8_divergence", "moe_figures"):
+                "a7_spectral_norms_by_layer", "a8_divergence", "f4c_train_loss_curves",
+                "b1_batch_size"):
         assert fid in ids
     # F6 exists only for studies with coordinate-descent data
     assert "f6_hparam_sensitivity_dense" not in ids
@@ -710,16 +711,19 @@ def test_empty_results_skip_everything(tmp_path):
     assert not (tmp_path / "none").exists()
 
 
-def test_moe_figures_are_skipped_cleanly(df, logs, tmp_path):
-    # the real project state: MoE has smoke runs only
+def test_moe_joins_the_headline_figures_once_its_seeds_exist(df):
+    # an MoE with smoke runs only is left out; with fresh seeds it is a panel
     no_moe = df[~((df["study"] == "moe") & (df["phase"] == "fresh_seed"))]
-    assert not fg.moe_ready(no_moe)
-    assert fg.fig_moe(no_moe, logs, tmp_path) == []
-    assert "no MoE fresh-seed runs" in fg.SKIP_REASONS["moe_figures"]
-    # MoE never appears in a headline figure even once its seeds exist
-    assert fg.moe_ready(df)
-    assert "moe" not in fg.headline_studies(df)
-    assert set(fg.rank_table(df)["study"]) == {"mlp128", "dense"}
+    assert "moe" not in fg.headline_studies(no_moe)
+    assert set(fg.rank_table(no_moe)["study"]) == {"mlp128", "dense"}
+    assert "moe" in fg.headline_studies(df)
+
+
+def test_batch_size_figure_is_skipped_without_its_runs(df, logs, world, tmp_path, monkeypatch):
+    # the synthetic world has no logs/diagnostics/batch_size runs
+    monkeypatch.setattr(fg, "RESULTS_ROOT", world)
+    assert fg.fig_b1(df, logs, tmp_path) == []
+    assert "batch-size" in fg.SKIP_REASONS["b1_batch_size"]
     assert list(tmp_path.iterdir()) == []
 
 
@@ -727,6 +731,10 @@ def test_main_writes_into_the_given_outdir(world, tmp_path, capsys):
     out = tmp_path / "out"
     assert fg.main([str(world), str(out)]) == 0
     printed = capsys.readouterr().out.strip().splitlines()
+    # one line per figure, then one per table file (written under <root>/tables)
+    tables = [l for l in printed if l.startswith("table:")]
+    printed = [l for l in printed if not l.startswith("table:")]
+    assert tables and (world / "tables" / "report_numbers.md").exists()
     assert len(printed) == len(fg.figure_plan(an.load_results(world)))
     assert (out / "f1_final_loss.png").exists() and (out / "f1_final_loss.pdf").exists()
     # the synthetic world itself is untouched
@@ -1289,15 +1297,15 @@ def test_a_study_without_lionmuon_runs_omits_it(lion_df, lion_logs, captured, tm
     fig = captured.pop("a8_divergence")
     rows = {ax.get_title(): [t.get_text() for t in ax.get_yticklabels()]
             for ax in fig.axes if ax.get_visible()}
-    assert rows == {"MLP-128": SIX_LABELS, "Dense transformer": FIVE_LABELS}
+    assert rows == {"MLP-128": SIX_LABELS, "Dense": FIVE_LABELS}
     # curves of the dense panel: five optimizer colours, no Lion-Muon line
     fg.fig_f4(part, lion_logs, None)
     fig = captured.pop("f4_loss_curves_tokens")
     by_title = {ax.get_title(): ax for ax in fig.axes if ax.get_title()}
     colours = lambda ax: {l.get_color() for l in ax.get_lines()}       # noqa: E731
     assert fg.OPT_COLOR["lionmuon"] in colours(by_title["MLP-128"])
-    assert fg.OPT_COLOR["lionmuon"] not in colours(by_title["Dense transformer"])
-    assert colours(by_title["Dense transformer"]) == {fg.OPT_COLOR[o] for o in BASE_ORDER}
+    assert fg.OPT_COLOR["lionmuon"] not in colours(by_title["Dense"])
+    assert colours(by_title["Dense"]) == {fg.OPT_COLOR[o] for o in BASE_ORDER}
 
 
 def test_every_figure_renders_with_lionmuon(df, logs, lion_df, lion_logs, tmp_path):
