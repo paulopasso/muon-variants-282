@@ -1321,7 +1321,7 @@ def fig_f1(df, logs, outdir) -> list[Path]:
 
 
 def fig_f2(df, logs, outdir) -> list[Path]:
-    """F2 — token/image and FLOP speedup over AdamW (dot + min-max whisker)."""
+    """F2 — token/image and FLOP speedup over AdamW (geometric-mean marker)."""
     studies = [s for s in headline_studies(df)
                if not speedup_summary(df, s, "tokens").empty]
     if not studies:
@@ -1337,8 +1337,7 @@ def fig_f2(df, logs, outdir) -> list[Path]:
             vals = []
             for s in studies:
                 d = data[(kind, s)]
-                vals += [v for v in list(d["lo"]) + list(d["hi"]) + list(d["mid"])
-                         if np.isfinite(v) and v > 0]
+                vals += [v for v in list(d["mid"]) if np.isfinite(v) and v > 0]
             vmin, vmax = min(vals + [1.0]), max(vals + [1.0])
             ratio = vmax / vmin
             x0, x1 = vmin / ratio ** 0.06, vmax * ratio ** 0.34
@@ -1351,6 +1350,14 @@ def fig_f2(df, logs, outdir) -> list[Path]:
                 pos = _opt_rows(ax, opts, labels=True)
                 ax.tick_params(axis="y", labelleft=(j == 0))
                 _set_log_ticks(ax, x0, x1, max_n=4)
+                # few, evenly readable ticks: decades on a wide axis, 1-2-3 on a narrow one
+                if ratio > 30:
+                    xt = [10.0 ** k for k in range(-3, 3) if x0 <= 10.0 ** k <= x1]
+                else:
+                    xt = [v for v in (0.5, 1.0, 2.0, 3.0) if x0 <= v <= x1]
+                ax.xaxis.set_major_locator(FixedLocator(xt))
+                ax.xaxis.set_minor_locator(FixedLocator([]))
+                ax.tick_params(axis="x", labelsize=7.5)
                 ax.axvspan(x0, 1.0, color=SHADE, zorder=0, lw=0)
                 ax.axvline(1.0, color=INK2, lw=0.8, zorder=1)
                 for opt in opts:
@@ -1374,10 +1381,7 @@ def fig_f2(df, logs, outdir) -> list[Path]:
                         ax.plot([r["lo"], r["mid"]], [y, y], color=c, lw=1.6,
                                 solid_capstyle="butt", zorder=2)
                     else:
-                        ax.plot([r["lo"], hi], [y, y], color=c, lw=1.6,
-                                solid_capstyle="butt", zorder=2)
-                        ax.plot([r["lo"], hi], [y, y], "|", color=c, mec=c, ms=6, mew=1.4,
-                                zorder=2)
+                        end = r["mid"]      # no min-max whisker: label sits by the marker
                     if r["extrapolated"]:
                         extrap_budgets.add(float(r["max_budget"]))
                         ax.plot([r["mid"]], [y], marker=OPT_MARKER[opt], mfc="white",
@@ -1411,9 +1415,8 @@ def fig_f2(df, logs, outdir) -> list[Path]:
                            {f"{s}/{o}": int(n) for s, d in tok.items()
                             for o, n in zip(d["optimizer"], d["n_run"])})
         handles = [
-            Line2D([], [], marker="o", color=PALE, lw=1.6, ms=6.5,
-                   label=f"geometric mean, min–max over {n_curve} curve seeds × "
-                         f"{n_run} run seeds"),
+            Line2D([], [], marker="o", color=PALE, ms=6.5, linestyle="none",
+                   label="filled: measured (within AdamW's longest run)"),
             Line2D([], [], color=INK2, lw=0.8, label="AdamW (= 1)"),
             Patch(facecolor=SHADE, edgecolor=GRID, label="slower than AdamW"),
         ]
@@ -1422,8 +1425,8 @@ def fig_f2(df, logs, outdir) -> list[Path]:
             b_s = f"{b[0]:g}×" if len(b) == 1 else f"{b[0]:g}×–{b[-1]:g}×"
             handles.append(Line2D([], [], marker="o", mfc="white", mec=PALE, mew=1.6,
                                   ms=6.5, linestyle="none",
-                                  label=f"extrapolated beyond the largest AdamW budget "
-                                        f"({b_s})"))
+                                  label=f"hollow: extrapolated (AdamW would need "
+                                        f"more than {b_s} the data)"))
         if any_inf:
             handles.append(Line2D([], [], color=PALE, lw=1.4, marker=">", ms=4,
                                   label="∞: below AdamW's fitted asymptote"))
