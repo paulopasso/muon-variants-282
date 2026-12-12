@@ -7,7 +7,7 @@ Mixture-of-Experts (MoE) transformer, with three evaluation seeds each.
 ## Main result
 
 Muon, Moonlight, MuonAll and Lion-Muon reach a lower loss than AdamW on all five models and need
-1.3–2.8× less data to match it; Manifold Muon is worse than AdamW on all five. Whether the data
+1.3–2.8× less data to match it (values above 2× are extrapolated); Manifold Muon is worse than AdamW on all five. Whether the data
 saving is also a **compute** saving depends on the batch size relative to the matrix sizes: on
 the transformers the variants stay 1.2–1.5× faster than AdamW per FLOP, but on the MLPs at batch
 256 the orthogonalization costs 2.5–10.5× the model's own computation and Muon, Moonlight and
@@ -28,8 +28,9 @@ MuonAll are slower than AdamW. On MLP-512, Muon's FLOP speedup rises from 0.21×
 - **Equal tuning.** Every optimizer gets the same coordinate-descent budget over learning rate,
   weight decay and its own hyperparameters, with a fixed acceptance threshold. The winning
   configuration is rerun on 3 fresh seeds. The MoE uses a shorter recipe (12 trials over learning
-  rate and weight decay), and the dense AdamW learning rate was corrected after peer review,
-  which lowered the best dense speedup from 1.7× to 1.4×.
+  rate and weight decay). On the dense transformer the acceptance rule alone keeps AdamW at
+  1e-3; the reported results use 4e-3 for AdamW and for the auxiliary group of Muon, Lion-Muon
+  and Manifold Muon, against which the best speedup is 1.4× instead of 1.7×.
 - **Speedup.** The AdamW data (or FLOPs) needed to reach an optimizer's final loss, divided by
   that optimizer's own, read off an AdamW budget curve.
 
@@ -68,9 +69,13 @@ uv run python -m muonarch.runner --study mlp128    # mlp128 | mlp256 | mlp512 | 
 ```
 
 Follow-up experiments have their own scripts: `scripts/adamw_lr_check.py` and
-`scripts/dense_aux_lr_check.py` (dense baseline correction), `scripts/batch_size_check.py`
-(MLP-512 at batch 1024 and 4096), `scripts/diag_manifold.py` and `scripts/diag_ref_regime.py`
-(Manifold Muon audit).
+`scripts/dense_aux_lr_check.py` (dense AdamW and auxiliary learning rates),
+`scripts/batch_size_check.py` (MLP-512 at batch 1024 and 4096), `scripts/diag_manifold.py` and
+`scripts/diag_ref_regime.py` (Manifold Muon audit). The update-geometry measurements of the
+paper's Appendix G come from `scripts/geometry_probe_heads.py`, `geometry_probe_func.py` and
+`geometry_probe_adam.py`. They are single forward/backward passes, not training runs; all three
+need `data/fineweb`, and the first two also read the dense AdamW checkpoints under
+`checkpoints/dense/`, which the `dense` study writes and git does not store.
 
 ## Run MoE on a Kaggle T4
 
@@ -140,5 +145,5 @@ optimizers. The runner picks CUDA, then MPS, then CPU; pass `--device cuda|mps|c
 `muonarch.runner` to choose (e.g. `uv run python -m muonarch.runner --study moe --device cuda`).
 
 **Internal references.** Some docstrings cite `PLAN.md`, `DEVIATIONS.md` or `design.md`. These
-were the team's planning notes and are not part of the repository; the paper's Sections 4 and
+were the team's planning notes and are not part of the repository; the paper's Section 4 and
 Appendices A-C are the authoritative description of the protocol.

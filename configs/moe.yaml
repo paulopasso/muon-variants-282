@@ -28,7 +28,7 @@ data:
 exclude_optimizers: []       # PLAN cut-order lever: list optimizers to drop from
                              # this study's DAG (e.g. [manifold]); adamw cannot go
 optimizers:
-  # lr centres: LITERATURE DEFAULT, Gate-2 confirmation pending (DEVIATIONS.md #8).
+  # lr centres: literature defaults (DEVIATIONS.md #8).
   adamw:     {lr: 1.0e-3, wd: 0.1,  beta1: 0.9, beta2: 0.95, eps: 1.0e-8}
   muon:      {lr: 0.02,   wd: 0.01, momentum: 0.95}
   moonlight: {lr: 1.0e-3, wd: 0.1,  momentum: 0.95}  # selling point: reuses AdamW's lr

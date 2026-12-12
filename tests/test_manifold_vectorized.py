@@ -7,7 +7,7 @@ parameters, dual variables, per-matrix dual-step counts, residuals, msign
 call counts and FLOPs. The loop path stays behind the internal flag
 manifold._VECTORIZED_DUAL_ASCENT as the oracle.
 
-Tests (Paul's Gate-3 brief, Step 3):
+Tests (Gate-3 brief, Step 3):
 1. equivalence on random same-shape stacks, G in {1, 4, 16}, several shapes,
    CPU and MPS (max abs/rel error printed with -s);
 2. staggered early stop: per-matrix counts identical to the loop AND to

@@ -1,7 +1,7 @@
 [project]
 name = "muonarch"
 version = "0.1.0"
-description = "Muon variants x architectures - 282 course project"
+description = "Evaluating Muon Variants Across Neural Network Architectures"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "torch>=2.9",

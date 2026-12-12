@@ -82,7 +82,7 @@ def test_existing_results_carry_no_lionmuon_identity():
 
 @pytest.mark.parametrize("study", sorted(PLANNED_BEFORE_LIONMUON))
 def test_planned_jobs_of_existing_optimizers_unchanged(study):
-    # the post-review dense AdamW lr check (DEVIATIONS.md #16) adds runs of
+    # the dense AdamW lr check (DEVIATIONS.md #16) adds runs of
     # its own; the pre-registered plan they sit beside must not move
     hashes = sorted(runner.config_hash(c) for c in studies.planned_jobs(study)
                     if c["optimizer"] in BEFORE_LIONMUON

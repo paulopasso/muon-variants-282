@@ -58,7 +58,7 @@ not moved below the threshold by its first logged eval is killed as diverged
 BY DESIGN. No planned grid configuration gets near the false-kill regime (it
 would take lr <~ 1e-5 to still be at the initial loss after 100 steps).
 
-Manifold statistics (coordinator note, Gate-1 / DEVIATIONS.md #7)
+Manifold statistics (Gate-1 / DEVIATIONS.md #7)
 -----------------------------------------------------------------
 ``ManifoldMuon.step()`` returns per-matrix lists whose length VARIES by step:
 a parameter with ``grad is None`` (an MoE expert that received no tokens) is

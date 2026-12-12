@@ -26,7 +26,7 @@ data:
 exclude_optimizers: []       # PLAN cut-order lever: list optimizers to drop from
                              # this study's DAG (e.g. [manifold]); adamw cannot go
 optimizers:
-  # lr centres: LITERATURE DEFAULT, Gate-2 confirmation pending (DEVIATIONS.md #8).
+  # lr centres: literature defaults (DEVIATIONS.md #8).
   # Default wd per Gate-0 answer 3 (plain numbers); Manifold has no wd on its
   # constrained matrices. betas/eps/momentum per PLAN Protocol table.
   adamw:     {lr: 1.0e-3, wd: 0.1,  beta1: 0.9, beta2: 0.95, eps: 1.0e-8}

@@ -5,8 +5,8 @@ per table or quoted number of the report) and ``tables/main.md``. It reads ``res
 training, no datasets. ``python -m muonarch.figures`` calls it after the
 figures, so one command rebuilds every figure and table.
 
-All sections use ``analysis.headline_view`` (MLP FLOP correction, corrected
-dense baseline) unless they say "protocol-selected".
+All sections use ``analysis.headline_view`` (MLP FLOP count of the paper, dense
+baseline at 4e-3) unless they say "protocol-selected".
 """
 
 from __future__ import annotations
@@ -177,7 +177,7 @@ def dense_vs_moe(df: pd.DataFrame) -> list[str]:
 
 
 def dense_baseline(raw: pd.DataFrame) -> list[str]:
-    lines = ["## Dense baseline correction", "",
+    lines = ["## Dense baseline and auxiliary learning rates", "",
              "AdamW at each learning rate (fresh seeds 1-3, 1x budget); gain = "
              "loss at 1e-3 minus loss at this rate, paired by seed.", ""]
     chk = an.adamw_lr_check(raw, "dense")
@@ -231,7 +231,7 @@ def _configs(root: Path, study: str) -> dict[str, dict]:
 def hyperparameters(root: Path, df: pd.DataFrame) -> list[str]:
     lines = ["## Selected hyperparameters (the fresh-seed configurations)", "",
              "Dense: AdamW's learning rate and the auxiliary learning rate are the "
-             "corrected 4e-3 wherever the headline view uses the corrected runs.", ""]
+             "tuned 4e-3 wherever the headline view uses those runs.", ""]
     rows = []
     for st in STUDIES:
         cfgs = _configs(root, st)

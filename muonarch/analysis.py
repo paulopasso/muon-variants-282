@@ -945,7 +945,7 @@ def joint_sampling_report(df: pd.DataFrame, study: str = "mlp128") -> str:
 
 
 # ---------------------------------------------------------------------------
-# Dense AdamW learning-rate check (peer review; DEVIATIONS.md #16)
+# Dense AdamW learning-rate check (DEVIATIONS.md #16)
 
 #: Check phase -> the headline phase it stands in for when one check learning
 #: rate is used as the AdamW baseline (adamw_lr_check_baseline).

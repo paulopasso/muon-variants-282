@@ -150,7 +150,7 @@ AUX_ADAMW_OPTIMIZERS: tuple[str, ...] = ("muon", "manifold", "lionmuon")
 
 PHASE1_STUDIES: tuple[str, ...] = ("mlp128", "dense")
 PHASE2_DONOR: dict[str, str] = {"mlp256": "mlp128", "mlp512": "mlp128", "moe": "dense"}
-#: MLP protocol change (Paul, Gate 3; DEVIATIONS.md #12): these Phase-II
+#: MLP protocol change (Gate 3; DEVIATIONS.md #12): these Phase-II
 #: studies ALSO run the full Phase-I coordinate descent independently (same
 #: CD_ORDER, grids, pass limit and acceptance rule as mlp128, starting from
 #: literature defaults, acceptance threshold from their own pilot). The
@@ -192,7 +192,7 @@ MAX_EDGE_TRIALS = 2
 #: coordinate-descent trial count at MLP-128 (13-18).
 JOINT_TRIALS_PER_OPT = 16
 
-#: Dense AdamW learning-rate check (peer review, Dec 2026; DEVIATIONS.md #16).
+#: Dense AdamW learning-rate check (DEVIATIONS.md #16).
 #: Coordinate descent kept AdamW's dense lr at 1e-3 although 4e-3 was better
 #: on seed 0 by 0.056, just under the 0.058 acceptance threshold. Every
 #: speedup is measured against AdamW, so the check reruns AdamW at these
@@ -212,7 +212,7 @@ _RULES = {"adamw": None, "muon": "keller", "moonlight": "moonlight",
 # ---------------------------------------------------------------------------
 # final-seed count (Gate-0 answer 6: ONE count for all five studies)
 
-# Gate 4 (2026-11-17, Paul): stay at 3 final seeds (a brief switch to 5 was
+# Gate 4 (2026-11-17): stay at 3 final seeds (a brief switch to 5 was
 # reverted; the few seed-4/5 runs it produced are parked, unused, in
 # logs/diagnostics/discarded_seeds45/).
 _FINAL_SEED_COUNT = 3
@@ -1026,7 +1026,7 @@ def joint_fresh_configs(study: str, opt: str, view: ResultsView,
 
 
 # ---------------------------------------------------------------------------
-# Dense AdamW learning-rate check (peer review; DEVIATIONS.md #16)
+# Dense AdamW learning-rate check (DEVIATIONS.md #16)
 #
 # Phase names of their own, so the headline analysis (which reads
 # fresh_seed / budget_* rows) never mixes these runs in;

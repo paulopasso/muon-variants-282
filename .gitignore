@@ -16,6 +16,9 @@ checkpoints/
 *.egg-info/
 .DS_Store
 hardware-results.csv
+*.pptx
+reports/
+research_notes/
 paper.tex
 
 # Claude Code (local agent config/state; never commit)
@@ -41,7 +44,6 @@ notes/
 *.fdb_latexmk
 *.synctex.gz
 *.sh
-figures/poster/
 logs/diagnostics/discarded_seeds45/
 .qodo/
 logs/diagnostics/demo/

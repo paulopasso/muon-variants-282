@@ -38,7 +38,6 @@ def probe(model,tag):
         a=np.array(v)
         print(f"{tag:22s} {name}: cos(whole,headwise) {a[:,0].mean():.3f} [{a[:,0].min():.3f},{a[:,0].max():.3f}] | <G,O_head>/<G,O_whole> {a[:,1].mean():.3f} | ||O_head||_2 {a[:,2].mean():.3f} (max sqrt2=1.414) | cross-head subspace overlap {a[:,3].mean():.3f} (0=orthogonal, 1=identical) | head grad-norm ratio {a[:,4].mean():.2f} (max {a[:,4].max():.2f}) | same-spectral-budget gain {a[:,6].mean():.3f}")
 torch.manual_seed(1); m=build_dense(); probe(m,'init(seed1)')
-import glob
 for h in ('f93e18a8d0cb',):
     for step in (244,488,976):
         ck=torch.load(f'{root}/checkpoints/dense/{h}@{step}.pt',map_location='cpu',weights_only=False)

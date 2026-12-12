@@ -170,7 +170,7 @@ Per seed: (variant − AdamW on MoE) − (variant − AdamW on dense). Detected 
 | Lion-Muon | -0.0436 | 0.0200 | yes |
 | Manifold Muon | +0.0415 | 0.0326 | no |
 
-## Dense baseline correction
+## Dense baseline and auxiliary learning rates
 
 AdamW at each learning rate (fresh seeds 1-3, 1x budget); gain = loss at 1e-3 minus loss at this rate, paired by seed.
 
@@ -213,7 +213,7 @@ Speedups on dense against each AdamW baseline (variant runs: protocol-selected):
 
 ## Selected hyperparameters (the fresh-seed configurations)
 
-Dense: AdamW's learning rate and the auxiliary learning rate are the corrected 4e-3 wherever the headline view uses the corrected runs.
+Dense: AdamW's learning rate and the auxiliary learning rate are the tuned 4e-3 wherever the headline view uses those runs.
 
 | model | optimizer | lr | wd | momentum | AdamW betas | clip | alpha / beta2 | aux lr / wd | dual cap |
 |---|---|---|---|---|---|---|---|---|---|
